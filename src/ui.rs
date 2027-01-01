@@ -25,15 +25,16 @@ const CARD_RADIUS: f32 = 16.0;
 
 // 设置页控件（内容区顶部与主页 y=56 对齐，底部与主页卡片 y=672 对齐）
 pub const SOUND_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 84.0, 54.0, 30.0);
-pub const WHITELIST_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 186.0, 54.0, 30.0);
-pub const ADD_FILE_BOX: (f32, f32, f32, f32) = (211.0, 242.0, 76.0, 28.0);
-pub const ADD_RUNNING_BOX: (f32, f32, f32, f32) = (293.0, 242.0, 82.0, 28.0);
+pub const STORY_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 163.0, 54.0, 30.0);
+pub const WHITELIST_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 252.0, 54.0, 30.0);
+pub const ADD_FILE_BOX: (f32, f32, f32, f32) = (211.0, 302.0, 76.0, 28.0);
+pub const ADD_RUNNING_BOX: (f32, f32, f32, f32) = (293.0, 302.0, 82.0, 28.0);
 pub const LIST_X: f32 = 37.0;
-pub const LIST_Y: f32 = 282.0;
+pub const LIST_Y: f32 = 339.0;
 pub const LIST_W: f32 = 338.0;
 pub const ROW_H: f32 = 48.0;
 pub const ROW_GAP: f32 = 6.0;
-pub const VISIBLE_ROWS: usize = 7;
+pub const VISIBLE_ROWS: usize = 6;
 
 // 白名单列表与运行中程序列表共用的行布局（直接展示系统图标，不加底托）
 const ROW_ICON_X: f32 = 10.0;
@@ -127,6 +128,7 @@ pub enum Hover {
     Slider(usize),
     Link,
     SoundToggle,
+    StoryToggle,
     WhitelistToggle,
     AddFile,
     AddRunning,
@@ -294,6 +296,9 @@ pub fn hit_test(
         Page::Settings => {
             if in_rect(x, y, SOUND_TOGGLE_BOX) {
                 return Some(Hover::SoundToggle);
+            }
+            if in_rect(x, y, STORY_TOGGLE_BOX) {
+                return Some(Hover::StoryToggle);
             }
             if in_rect(x, y, WHITELIST_TOGGLE_BOX) {
                 return Some(Hover::WhitelistToggle);
@@ -776,8 +781,8 @@ fn draw_list_icons(c: &Canvas, st: &UiState<'_>, gdiplus: bool) {
 }
 
 fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<Hover>, pr: Option<Hover>) {
-    // 音效卡片（顶部与主页卡片 y=56 对齐，高度收紧）
-    card(c, pal, 20.0, 56.0, 372.0, 84.0);
+    // 顶部卡片：音效 + 剧情模式
+    card(c, pal, 20.0, 56.0, 372.0, 156.0);
     draw_toggle(
         c,
         pal,
@@ -786,9 +791,18 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
         hv == Some(Hover::SoundToggle),
         pr == Some(Hover::SoundToggle),
     );
+    c.draw_line(37.0, 137.0, 375.0, 137.0, 1.0, pal.border);
+    draw_toggle(
+        c,
+        pal,
+        STORY_TOGGLE_BOX,
+        st.cfg.story_mode,
+        hv == Some(Hover::StoryToggle),
+        pr == Some(Hover::StoryToggle),
+    );
 
     // 白名单卡片（底部与主页最后一张卡片 y=672 对齐）
-    card(c, pal, 20.0, 152.0, 372.0, 520.0);
+    card(c, pal, 20.0, 224.0, 372.0, 448.0);
     draw_toggle(
         c,
         pal,
@@ -797,7 +811,7 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
         hv == Some(Hover::WhitelistToggle),
         pr == Some(Hover::WhitelistToggle),
     );
-    c.draw_line(37.0, 236.0, 375.0, 236.0, 1.0, pal.border);
+    c.draw_line(37.0, 297.0, 375.0, 297.0, 1.0, pal.border);
 
     // 添加程序按钮：选择自定义 exe / 从运行中的程序选择
     draw_soft_button(
@@ -879,9 +893,25 @@ fn draw_settings_texts(
         true,
     );
 
+    // 剧情模式
+    c.text("剧情模式", 37.0, 146.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("仅在显示光标时连点", 37.0, 165.0, 255.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
+    c.text(
+        "对话结束光标隐藏时自动停止",
+        37.0,
+        187.0,
+        255.0,
+        17.0,
+        11.5,
+        WEIGHT_REGULAR,
+        pal.muted,
+        Align::Left,
+        true,
+    );
+
     // 白名单模式
-    c.text("白名单模式", 37.0, 164.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("仅白名单程序生效", 37.0, 188.0, 220.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
+    c.text("白名单模式", 37.0, 235.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("仅白名单程序生效", 37.0, 254.0, 220.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
     let empty_warn = st.cfg.whitelist_enabled && st.cfg.whitelist.is_empty();
     let sub = if empty_warn {
         "白名单为空，全局快捷键暂不会生效"
@@ -891,7 +921,7 @@ fn draw_settings_texts(
     c.text(
         sub,
         37.0,
-        209.0,
+        275.0,
         262.0,
         17.0,
         11.5,
@@ -1318,26 +1348,29 @@ mod tests {
     fn settings_layout_aligns_with_main_and_hit_regions_work() {
         // 设置页顶部和底部与主页卡片对齐
         assert_eq!(SOUND_TOGGLE_BOX.1, 84.0);
-        assert_eq!(LIST_Y, 282.0);
+        assert_eq!(STORY_TOGGLE_BOX.1, 163.0);
+        assert_eq!(ADD_FILE_BOX.1, 302.0);
+        assert_eq!(LIST_Y, 339.0);
         let list_bottom = LIST_Y + VISIBLE_ROWS as f32 * ROW_H + (VISIBLE_ROWS - 1) as f32 * ROW_GAP;
-        assert!(list_bottom <= 672.0 && list_bottom > 640.0);
+        assert!(list_bottom <= 672.0 && list_bottom > 630.0);
         assert_eq!(hit(340.0, 99.0, true, Page::Settings, 0, 0), Some(Hover::SoundToggle));
-        assert_eq!(hit(340.0, 201.0, true, Page::Settings, 0, 0), Some(Hover::WhitelistToggle));
-        assert_eq!(hit(249.0, 256.0, true, Page::Settings, 0, 0), Some(Hover::AddFile));
-        assert_eq!(hit(334.0, 256.0, true, Page::Settings, 0, 0), Some(Hover::AddRunning));
+        assert_eq!(hit(340.0, 178.0, true, Page::Settings, 0, 0), Some(Hover::StoryToggle));
+        assert_eq!(hit(340.0, 267.0, true, Page::Settings, 0, 0), Some(Hover::WhitelistToggle));
+        assert_eq!(hit(249.0, 316.0, true, Page::Settings, 0, 0), Some(Hover::AddFile));
+        assert_eq!(hit(334.0, 316.0, true, Page::Settings, 0, 0), Some(Hover::AddRunning));
         // 列表为空时行区域不可点
-        assert_eq!(hit(330.0, 300.0, true, Page::Settings, 0, 0), None);
-        // 列表有 9 项且滚动到 2：第 0 行显示第 2 项，移除命中绝对索引 2
+        assert_eq!(hit(330.0, 360.0, true, Page::Settings, 0, 0), None);
+        // 列表有 9 项且滚动到 3：第 0 行显示第 3 项，移除命中绝对索引 3
         let (bx, by, bw, bh) = whitelist_remove_rect(0);
         assert_eq!(
-            hit(bx + bw / 2.0, by + bh / 2.0, true, Page::Settings, 9, 2),
-            Some(Hover::RemoveProgram(2))
+            hit(bx + bw / 2.0, by + bh / 2.0, true, Page::Settings, 9, 3),
+            Some(Hover::RemoveProgram(3))
         );
-        assert_eq!(max_whitelist_scroll(9), 2);
+        assert_eq!(max_whitelist_scroll(9), 3);
         assert_eq!(max_whitelist_scroll(3), 0);
         // 窄滚动条右侧热区可命中并拖动
-        assert_eq!(hit(382.0, 300.0, true, Page::Settings, 9, 0), Some(Hover::Scrollbar));
-        assert_eq!(hit(376.0, 300.0, true, Page::Settings, 9, 0), None);
+        assert_eq!(hit(382.0, 360.0, true, Page::Settings, 9, 0), Some(Hover::Scrollbar));
+        assert_eq!(hit(376.0, 360.0, true, Page::Settings, 9, 0), None);
         // 行右边缘点击不应被滚动条热区吞掉
         assert_eq!(
             hit(LIST_X + LIST_W - 6.0, LIST_Y + 20.0, true, Page::Settings, 9, 0),

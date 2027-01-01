@@ -1,6 +1,6 @@
 //! 连点引擎：独立线程按设定频率/时长/抖动发送按键，停止响应使用高精度定时器 + 停止事件。
 
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -15,6 +15,10 @@ use crate::winapi;
 pub const STATE_IDLE: u8 = 0;
 pub const STATE_DELAYING: u8 = 1;
 pub const STATE_RUNNING: u8 = 2;
+
+pub const STOP_REASON_NONE: u8 = 0;
+pub const STOP_REASON_CURSOR_HIDDEN: u8 = 1;
+pub const STOP_REASON_FOREGROUND_CHANGED: u8 = 2;
 
 pub const MAX_CPS: i32 = 50;
 pub const MAX_HOLD_MS: i32 = 200;
@@ -86,11 +90,24 @@ impl Rng {
     }
 }
 
+/// 剧情模式停止原因：0 正常/继续，1 光标隐藏，2 前台程序变化。
+pub fn story_stop_reason_for(story_pid: u32, cursor_visible: bool, foreground_pid: u32) -> u8 {
+    if story_pid == 0 || (cursor_visible && foreground_pid == story_pid) {
+        STOP_REASON_NONE
+    } else if !cursor_visible {
+        STOP_REASON_CURSOR_HIDDEN
+    } else {
+        STOP_REASON_FOREGROUND_CHANGED
+    }
+}
+
 struct Inner {
     params: Mutex<Params>,
     state: AtomicU8,
     count: AtomicU64,
     delay_deadline_ns: AtomicU64,
+    story_pid: AtomicU32,
+    auto_stop_reason: AtomicU8,
     stop_event: usize,
     timer: usize,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -107,10 +124,24 @@ impl Inner {
         }
     }
 
-    /// 等到 deadline；若期间收到停止信号则提前返回 true。
+    /// 剧情模式：返回当前阻止继续连点的原因（0 表示允许继续；剧情模式未开启时始终为 0）。
+    fn story_stop_reason(&self) -> u8 {
+        let pid = self.story_pid.load(Ordering::Relaxed);
+        if pid == 0 {
+            return STOP_REASON_NONE;
+        }
+        story_stop_reason_for(pid, winapi::cursor_is_visible(), winapi::foreground_pid())
+    }
+
+    /// 等到 deadline；若期间收到停止信号或剧情模式检测到条件失效则提前返回 true。
     fn wait_until(&self, deadline: Instant) -> bool {
         loop {
             if self.stop_requested() {
+                return true;
+            }
+            let reason = self.story_stop_reason();
+            if reason != STOP_REASON_NONE {
+                self.auto_stop_reason.store(reason, Ordering::Release);
                 return true;
             }
             let now = Instant::now();
@@ -118,10 +149,13 @@ impl Inner {
                 return false;
             }
             let remaining = deadline - now;
+            let story_active = self.story_pid.load(Ordering::Relaxed) != 0;
             if self.timer != 0 && remaining > Duration::from_micros(300) {
                 // SetWaitableTimer 的到期时间单位是 100 纳秒（负数表示相对时间），
                 // 这里必须把纳秒换算成 100ns，否则 1 秒会被当成 100 秒。
-                let due_units = (remaining.as_nanos() / 100) as i64;
+                // 剧情模式需要及时响应光标隐藏/前台切换，把等待切成 8ms 小片逐次检查。
+                let slice = if story_active { remaining.min(Duration::from_millis(8)) } else { remaining };
+                let due_units = (slice.as_nanos() / 100) as i64;
                 let due: i64 = -due_units.max(1);
                 let timer = self.timer as HANDLE;
                 let stop = self.stop_event as HANDLE;
@@ -133,6 +167,10 @@ impl Inner {
                         return true;
                     }
                     if r == WAIT_OBJECT_0 + 1 {
+                        if story_active {
+                            // 回到循环顶部重新检查剧情条件与剩余时间
+                            continue;
+                        }
                         // 定时器先到，剩余的亚毫秒尾巴用自旋补齐
                         while Instant::now() < deadline {
                             if self.stop_requested() {
@@ -198,6 +236,8 @@ impl Engine {
                     state: AtomicU8::new(STATE_IDLE),
                     count: AtomicU64::new(0),
                     delay_deadline_ns: AtomicU64::new(0),
+                    story_pid: AtomicU32::new(0),
+                    auto_stop_reason: AtomicU8::new(STOP_REASON_NONE),
                     stop_event: stop_event as usize,
                     timer: timer as usize,
                     thread: Mutex::new(None),
@@ -210,6 +250,19 @@ impl Engine {
 
     pub fn set_params(&self, p: Params) {
         *self.inner.params.lock().unwrap_or_else(|e| e.into_inner()) = p;
+    }
+
+    /// 设置剧情模式锁定程序进程 ID；0 表示关闭剧情模式校验。
+    pub fn set_story_pid(&self, pid: u32) {
+        self.inner.story_pid.store(pid, Ordering::Release);
+    }
+
+    pub fn auto_stop_reason(&self) -> u8 {
+        self.inner.auto_stop_reason.load(Ordering::Acquire)
+    }
+
+    pub fn clear_auto_stop_reason(&self) {
+        self.inner.auto_stop_reason.store(STOP_REASON_NONE, Ordering::Release);
     }
 
     pub fn state(&self) -> u8 {
@@ -251,6 +304,7 @@ impl Engine {
             let _ = old.join();
         }
         *inner.last_error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        inner.auto_stop_reason.store(STOP_REASON_NONE, Ordering::Release);
         inner.count.store(0, Ordering::Release);
         unsafe {
             ResetEvent(inner.stop_event as HANDLE);
@@ -329,6 +383,11 @@ fn run_inner(inner: &Inner, initial: Params) {
     let mut rng = Rng::new();
     loop {
         if inner.stop_requested() {
+            break;
+        }
+        let reason = inner.story_stop_reason();
+        if reason != STOP_REASON_NONE {
+            inner.auto_stop_reason.store(reason, Ordering::Release);
             break;
         }
         let p = *inner.params.lock().unwrap_or_else(|e| e.into_inner());
@@ -424,6 +483,15 @@ mod tests {
         let weak = Arc::downgrade(&e.inner);
         drop(e);
         assert!(weak.upgrade().is_none(), "Engine 被丢弃时工作线程必须已停止并释放 Inner");
+    }
+
+    #[test]
+    fn story_stop_reason_detects_cursor_and_foreground() {
+        assert_eq!(story_stop_reason_for(0, false, 0), STOP_REASON_NONE);
+        assert_eq!(story_stop_reason_for(123, true, 123), STOP_REASON_NONE);
+        assert_eq!(story_stop_reason_for(123, false, 123), STOP_REASON_CURSOR_HIDDEN);
+        assert_eq!(story_stop_reason_for(123, true, 456), STOP_REASON_FOREGROUND_CHANGED);
+        assert_eq!(story_stop_reason_for(123, false, 456), STOP_REASON_CURSOR_HIDDEN);
     }
 
     #[test]

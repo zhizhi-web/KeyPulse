@@ -37,10 +37,10 @@ use windows_sys::Win32::UI::Shell::{
     IsUserAnAdmin, SHDefExtractIconW, SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DestroyIcon, EnumWindows, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect,
-    GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, SystemParametersInfoW, WindowFromPoint, GWL_EXSTYLE,
-    GW_OWNER, HICON, SM_CXSCREEN, SM_CYSCREEN, SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, WS_EX_TOOLWINDOW,
+    DestroyIcon, EnumWindows, GetCursorInfo, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindow,
+    GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible, SetWindowPos, SystemParametersInfoW,
+    WindowFromPoint, CURSORINFO, CURSOR_SHOWING, GWL_EXSTYLE, GW_OWNER, HICON, SM_CXSCREEN, SM_CYSCREEN,
+    SPI_GETCLIENTAREAANIMATION, SPI_GETWORKAREA, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_TOOLWINDOW,
 };
 
 use crate::keycodes::{MOUSE_L, MOUSE_M, MOUSE_R, MOUSE_X1, MOUSE_X2};
@@ -520,17 +520,31 @@ fn file_icon(path: &str) -> HICON {
     }
 }
 
-/// 当前前台窗口是否属于 KeyPulse 自身进程。
-pub fn foreground_is_self_process() -> bool {
+/// 当前前台窗口所属进程 ID；没有前台窗口时返回 0。
+pub fn foreground_pid() -> u32 {
     let hwnd = unsafe { GetForegroundWindow() };
     if hwnd.is_null() {
-        return false;
+        return 0;
     }
     let mut pid: u32 = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
     }
+    pid
+}
+
+/// 当前前台窗口是否属于 KeyPulse 自身进程。
+pub fn foreground_is_self_process() -> bool {
+    let pid = foreground_pid();
     pid != 0 && pid == unsafe { GetCurrentProcessId() }
+}
+
+/// 系统鼠标光标当前是否处于显示状态（游戏隐藏光标后返回 false）。
+pub fn cursor_is_visible() -> bool {
+    let mut info: CURSORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
+    let ok = unsafe { GetCursorInfo(&mut info) } != 0;
+    ok && (info.flags & CURSOR_SHOWING) != 0 && !info.hCursor.is_null()
 }
 
 /// 鼠标光标当前是否位于 KeyPulse 自身窗口范围内（不含被其它窗口覆盖的区域）。

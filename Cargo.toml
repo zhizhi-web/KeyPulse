@@ -1,6 +1,6 @@
 [package]
 name = "keypulse"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "KeyPulse 按键连点器"
 build = "build.rs"

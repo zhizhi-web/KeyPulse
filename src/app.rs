@@ -29,7 +29,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use windows_sys::Win32::System::Threading::CreateMutexW;
 
 use crate::config::{self, Config};
-use crate::engine::{hold_upper_bound, Engine, Params};
+use crate::engine::{
+    hold_upper_bound, Engine, Params, STOP_REASON_CURSOR_HIDDEN, STOP_REASON_FOREGROUND_CHANGED, STOP_REASON_NONE,
+};
 use crate::gfx::{measure_text_logical, Backbuffer, WEIGHT_REGULAR};
 use crate::hook::{
     InputHook, MSG_BACK, MSG_CAPTURED, MSG_EMERGENCY, MSG_TOGGLE, SLOT_HOTKEY, SLOT_STOP, SLOT_TARGET,
@@ -266,6 +268,9 @@ impl App {
             Hover::Slider(_) => "按下热键后等待多久开始连点，给你切回游戏的时间".to_string(),
             Hover::Link => "以管理员身份重新启动，管理员权限的游戏/窗口中才能生效".to_string(),
             Hover::SoundToggle => "开启 / 关闭开始与停止提示音".to_string(),
+            Hover::StoryToggle => {
+                "开启后，仅在鼠标光标显示且启动时的程序位于前台时连点；光标隐藏时自动停止".to_string()
+            }
             Hover::WhitelistToggle => "开启后，全局快捷键仅在白名单中的程序位于前台时生效".to_string(),
             Hover::AddFile => "选择一个自定义的 .exe 程序加入白名单".to_string(),
             Hover::AddRunning => "读取当前前台与后台运行中的程序，并从中选择".to_string(),
@@ -503,6 +508,7 @@ impl App {
             Hover::Slider(_) => {}
             Hover::Link => self.relaunch_as_admin(),
             Hover::SoundToggle => self.toggle_sound(),
+            Hover::StoryToggle => self.toggle_story_mode(),
             Hover::WhitelistToggle => self.toggle_whitelist_mode(),
             Hover::AddFile => self.add_whitelist_program(),
             Hover::AddRunning => self.open_running_picker(),
@@ -605,6 +611,22 @@ impl App {
             self.set_hint("提示音已开启", Tone::Accent, false, Some(Duration::from_secs(3)));
         } else {
             self.set_hint("提示音已关闭", Tone::Muted, false, Some(Duration::from_secs(3)));
+        }
+    }
+
+    fn toggle_story_mode(&mut self) {
+        if self.engine.is_active() {
+            self.set_hint("运行中不能切换剧情模式，请先暂停", Tone::Warn, false, Some(Duration::from_secs(3)));
+            return;
+        }
+        self.cfg.story_mode = !self.cfg.story_mode;
+        self.engine.set_story_pid(0);
+        self.engine.clear_auto_stop_reason();
+        self.mark_dirty();
+        if self.cfg.story_mode {
+            self.set_hint("剧情模式已开启：请在游戏对话中按热键启动", Tone::Accent, false, Some(Duration::from_secs(4)));
+        } else {
+            self.set_hint("剧情模式已关闭", Tone::Muted, false, Some(Duration::from_secs(3)));
         }
     }
 
@@ -999,6 +1021,36 @@ impl App {
 
     fn start_run(&mut self) {
         self.cancel_capture();
+        let story_pid = if self.cfg.story_mode {
+            if !winapi::cursor_is_visible() {
+                self.set_hint(
+                    "未检测到鼠标光标，请先进入剧情对话后再启动",
+                    Tone::Warn,
+                    false,
+                    Some(Duration::from_secs(4)),
+                );
+                return;
+            }
+            if winapi::foreground_is_self_process() {
+                self.set_hint(
+                    "请先切换到游戏窗口，再按热键启动剧情模式",
+                    Tone::Warn,
+                    false,
+                    Some(Duration::from_secs(4)),
+                );
+                return;
+            }
+            let pid = winapi::foreground_pid();
+            if pid == 0 {
+                self.set_hint("未找到前台游戏窗口，请切换到游戏后重试", Tone::Warn, false, Some(Duration::from_secs(4)));
+                return;
+            }
+            pid
+        } else {
+            0
+        };
+        self.engine.set_story_pid(story_pid);
+        self.engine.clear_auto_stop_reason();
         self.engine.set_params(Params::from_config(&self.cfg));
         let prev_error = std::mem::take(&mut self.last_engine_error);
         if self.engine.start() {
@@ -1021,6 +1073,8 @@ impl App {
     fn stop_run(&mut self) {
         let was_active = self.engine.is_active();
         self.engine.stop_and_wait();
+        self.engine.set_story_pid(0);
+        self.engine.clear_auto_stop_reason();
         if was_active {
             self.sound.play_stop(self.cfg.sound_enabled);
         }
@@ -1076,6 +1130,8 @@ impl App {
         if self.engine.is_active() {
             self.cancel_capture();
             self.engine.stop_and_wait();
+            self.engine.set_story_pid(0);
+            self.engine.clear_auto_stop_reason();
             self.sound.play_stop(self.cfg.sound_enabled);
             self.idle_since = Some(Instant::now());
             self.idle_trimmed = false;
@@ -1100,6 +1156,28 @@ impl App {
                 self.last_engine_error.clear();
             }
         }
+    }
+
+    /// 剧情模式因光标隐藏或切换前台程序自动停止后，同步更新界面提示、音效与托盘状态。
+    fn check_story_auto_stop(&mut self) {
+        let reason = self.engine.auto_stop_reason();
+        if reason == STOP_REASON_NONE || self.engine.is_active() {
+            return;
+        }
+        self.engine.clear_auto_stop_reason();
+        self.engine.set_story_pid(0);
+        self.sound.play_stop(self.cfg.sound_enabled);
+        self.idle_since = Some(Instant::now());
+        self.idle_trimmed = false;
+        let (text, tone) = match reason {
+            STOP_REASON_CURSOR_HIDDEN => ("剧情对话结束，已自动停止", Tone::Accent),
+            STOP_REASON_FOREGROUND_CHANGED => ("已切换到其他窗口，剧情模式已停止", Tone::Warn),
+            _ => ("剧情模式已自动停止", Tone::Muted),
+        };
+        self.update_tray_tip();
+        self.set_hint(text, tone, false, Some(Duration::from_secs(4)));
+        self.update_timer_interval();
+        self.repaint();
     }
 
     fn relaunch_as_admin(&mut self) {
@@ -1396,7 +1474,8 @@ impl App {
                 self.repaint();
             }
         }
-        // 引擎错误
+        // 引擎错误 / 剧情模式自动停止
+        self.check_story_auto_stop();
         self.check_engine_error();
         // 运行中程序页：每 1 秒自动刷新并自动排序（最小化/托盘/按下拖动期间暂停，避免无效枚举或选错行）
         if self.page == Page::Running

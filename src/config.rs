@@ -19,6 +19,7 @@ pub struct Config {
     pub stop_key: u32,
     pub sound_enabled: bool,
     pub whitelist_enabled: bool,
+    pub story_mode: bool,
     pub whitelist: Vec<String>,
 }
 
@@ -34,6 +35,7 @@ impl Default for Config {
             stop_key: DEFAULT_STOP,
             sound_enabled: true,
             whitelist_enabled: false,
+            story_mode: false,
             whitelist: Vec::new(),
         }
     }
@@ -152,6 +154,11 @@ impl Config {
                         cfg.whitelist_enabled = b;
                     }
                 }
+                "story_mode" => {
+                    if let Json::Bool(b) = v {
+                        cfg.story_mode = b;
+                    }
+                }
                 "whitelist" => {
                     if let Json::Array(items) = v {
                         cfg.whitelist.clear();
@@ -223,7 +230,7 @@ impl Config {
             whitelist.push_str(&json::escape(path));
         }
         format!(
-            "{{\n  \"target\": {},\n  \"cps\": {},\n  \"hold_ms\": {},\n  \"jitter_pct\": {},\n  \"delay_s\": {},\n  \"hotkey\": {},\n  \"stop_key\": {},\n  \"sound_enabled\": {},\n  \"whitelist_enabled\": {},\n  \"whitelist\": [{}]\n}}",
+            "{{\n  \"target\": {},\n  \"cps\": {},\n  \"hold_ms\": {},\n  \"jitter_pct\": {},\n  \"delay_s\": {},\n  \"hotkey\": {},\n  \"stop_key\": {},\n  \"sound_enabled\": {},\n  \"whitelist_enabled\": {},\n  \"story_mode\": {},\n  \"whitelist\": [{}]\n}}",
             self.target,
             self.cps,
             self.hold_ms,
@@ -233,6 +240,7 @@ impl Config {
             self.stop_key,
             self.sound_enabled,
             self.whitelist_enabled,
+            self.story_mode,
             whitelist
         )
     }
@@ -298,6 +306,7 @@ mod tests {
         assert_eq!(c.target, 0x20);
         assert!(c.sound_enabled);
         assert!(!c.whitelist_enabled);
+        assert!(!c.story_mode);
         assert!(c.whitelist.is_empty());
 
         // 右键作急停同样被重置
@@ -348,6 +357,7 @@ mod tests {
         assert!(c.delay_s == 0.5);
         assert!(c.sound_enabled);
         assert!(!c.whitelist_enabled);
+        assert!(!c.story_mode);
         assert!(c.whitelist.is_empty());
     }
 
@@ -356,6 +366,7 @@ mod tests {
         let mut c = Config::default();
         c.sound_enabled = false;
         c.whitelist_enabled = true;
+        c.story_mode = true;
         c.whitelist = vec![
             r"C:\Games\Demo.exe".to_string(),
             r"c:/games/demo.EXE".to_string(),
@@ -373,11 +384,16 @@ mod tests {
         assert!(!whitelist_contains(&parsed.whitelist, r"C:\Games\Other.exe"));
         // 字段类型不合法时保留默认值，不影响其他配置
         let bad = Config::from_json_str(Some(
-            r#"{"sound_enabled":"no","whitelist_enabled":0,"whitelist":[123,null,"C:\\A.exe"]}"#,
+            r#"{"sound_enabled":"no","whitelist_enabled":0,"story_mode":"yes","whitelist":[123,null,"C:\\A.exe"]}"#,
         ));
         assert!(bad.sound_enabled);
         assert!(!bad.whitelist_enabled);
+        assert!(!bad.story_mode);
         assert_eq!(bad.whitelist, vec![r"C:\A.exe".to_string()]);
+        let parsed = Config::from_json_str(Some(r#"{"story_mode":true}"#));
+        assert!(parsed.story_mode);
+        let legacy = Config::from_json_str(Some(r#"{"cps":20}"#));
+        assert!(!legacy.story_mode);
     }
 
     #[test]
