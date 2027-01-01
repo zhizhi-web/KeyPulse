@@ -23,18 +23,18 @@ pub const SLIDER_W: f32 = 338.0;
 // 主界面、设置页、运行中页所有卡片统一圆角
 const CARD_RADIUS: f32 = 16.0;
 
-// 设置页控件（内容区顶部与主页 y=56 对齐，底部与主页卡片 y=672 对齐）
-pub const SOUND_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 84.0, 54.0, 30.0);
-pub const STORY_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 163.0, 54.0, 30.0);
-pub const WHITELIST_TOGGLE_BOX: (f32, f32, f32, f32) = (316.0, 252.0, 54.0, 30.0);
-pub const ADD_FILE_BOX: (f32, f32, f32, f32) = (211.0, 302.0, 76.0, 28.0);
-pub const ADD_RUNNING_BOX: (f32, f32, f32, f32) = (293.0, 302.0, 82.0, 28.0);
+// 设置页控件（内容区顶部与主页 y=56 对齐，底部与主页卡片 y=672 对齐；右侧开关视觉中心与标题行垂直居中）
+pub const SOUND_TOGGLE_BOX: (f32, f32, f32, f32) = (326.0, 81.0, 54.0, 30.0);
+pub const STORY_TOGGLE_BOX: (f32, f32, f32, f32) = (326.0, 139.0, 54.0, 30.0);
+pub const WHITELIST_TOGGLE_BOX: (f32, f32, f32, f32) = (326.0, 205.0, 54.0, 30.0);
+pub const ADD_FILE_BOX: (f32, f32, f32, f32) = (211.0, 250.0, 76.0, 28.0);
+pub const ADD_RUNNING_BOX: (f32, f32, f32, f32) = (293.0, 250.0, 82.0, 28.0);
 pub const LIST_X: f32 = 37.0;
-pub const LIST_Y: f32 = 339.0;
+pub const LIST_Y: f32 = 288.0;
 pub const LIST_W: f32 = 338.0;
 pub const ROW_H: f32 = 48.0;
 pub const ROW_GAP: f32 = 6.0;
-pub const VISIBLE_ROWS: usize = 6;
+pub const VISIBLE_ROWS: usize = 7;
 
 // 白名单列表与运行中程序列表共用的行布局（直接展示系统图标，不加底托）
 const ROW_ICON_X: f32 = 10.0;
@@ -47,27 +47,35 @@ const ROW_PILL_H: f32 = 22.0;
 const ROW_PILL_Y: f32 = 13.0;
 
 // 运行中程序选择页
-pub const RUNNING_LIST_Y: f32 = 174.0;
-pub const RUNNING_VISIBLE_ROWS: usize = 9;
+pub const RUNNING_LIST_Y: f32 = 142.0;
+pub const RUNNING_VISIBLE_ROWS: usize = 10;
+pub const RUNNING_ROW_GAP: f32 = 4.0;
 
 #[derive(Clone, Copy)]
 struct ListLayout {
     y: f32,
     visible_rows: usize,
+    gap: f32,
 }
 
 const WHITELIST_LIST: ListLayout = ListLayout {
     y: LIST_Y,
     visible_rows: VISIBLE_ROWS,
+    gap: ROW_GAP,
 };
 const RUNNING_LIST: ListLayout = ListLayout {
     y: RUNNING_LIST_Y,
     visible_rows: RUNNING_VISIBLE_ROWS,
+    gap: RUNNING_ROW_GAP,
 };
 
 impl ListLayout {
     fn row_rect(&self, row: usize) -> (f32, f32, f32, f32) {
-        (LIST_X, self.y + row as f32 * (ROW_H + ROW_GAP), LIST_W, ROW_H)
+        (LIST_X, self.y + row as f32 * (ROW_H + self.gap), LIST_W, ROW_H)
+    }
+
+    fn height(&self) -> f32 {
+        self.visible_rows as f32 * ROW_H + (self.visible_rows - 1) as f32 * self.gap
     }
 
     fn pill_rect(&self, row: usize) -> (f32, f32, f32, f32) {
@@ -207,12 +215,18 @@ pub struct ScrollMetrics {
     pub max_scroll: usize,
 }
 
-pub fn scroll_metrics(len: usize, visible_rows: usize, scroll: usize, track_y: f32) -> Option<ScrollMetrics> {
+pub fn scroll_metrics(
+    len: usize,
+    visible_rows: usize,
+    scroll: usize,
+    track_y: f32,
+    gap: f32,
+) -> Option<ScrollMetrics> {
     let max_scroll = len.saturating_sub(visible_rows);
     if max_scroll == 0 || visible_rows == 0 {
         return None;
     }
-    let track_h = visible_rows as f32 * ROW_H + (visible_rows - 1) as f32 * ROW_GAP;
+    let track_h = visible_rows as f32 * ROW_H + (visible_rows - 1) as f32 * gap;
     let frac = visible_rows as f32 / len as f32;
     let thumb_h = (track_h * frac).max(26.0);
     let travel = (track_h - thumb_h).max(0.0);
@@ -234,11 +248,12 @@ fn scrollbar_hit(
     visible_rows: usize,
     scroll: usize,
     track_y: f32,
+    gap: f32,
 ) -> bool {
     if x < SCROLLBAR_HIT_LEFT || x > SCROLLBAR_HIT_RIGHT {
         return false;
     }
-    match scroll_metrics(len, visible_rows, scroll, track_y) {
+    match scroll_metrics(len, visible_rows, scroll, track_y, gap) {
         Some(m) => y >= m.track_y && y <= m.track_y + m.track_h,
         None => false,
     }
@@ -315,7 +330,7 @@ pub fn hit_test(
                     return Some(Hover::RemoveProgram(scroll + row));
                 }
             }
-            if scrollbar_hit(x, y, whitelist_len, VISIBLE_ROWS, scroll, LIST_Y) {
+            if scrollbar_hit(x, y, whitelist_len, VISIBLE_ROWS, scroll, LIST_Y, ROW_GAP) {
                 return Some(Hover::Scrollbar);
             }
             if !admin && in_rect(x, y, link_rect(scale)) {
@@ -329,7 +344,7 @@ pub fn hit_test(
                     return Some(Hover::RunningRow(scroll + row));
                 }
             }
-            if scrollbar_hit(x, y, running_len, RUNNING_VISIBLE_ROWS, scroll, RUNNING_LIST_Y) {
+            if scrollbar_hit(x, y, running_len, RUNNING_VISIBLE_ROWS, scroll, RUNNING_LIST_Y, RUNNING_ROW_GAP) {
                 return Some(Hover::Scrollbar);
             }
             if !admin && in_rect(x, y, link_rect(scale)) {
@@ -360,7 +375,6 @@ fn fmt_jitter(v: i32) -> String {
 
 fn hero_texts(st: &UiState<'_>) -> (String, String, String) {
     let cfg = st.cfg;
-    let tn = key_name(cfg.target);
     let th = key_name(cfg.hotkey);
     let ts = key_name(cfg.stop_key);
     let state_text = match st.state {
@@ -369,21 +383,14 @@ fn hero_texts(st: &UiState<'_>) -> (String, String, String) {
         _ => "待机中".to_string(),
     };
     let active = st.state != STATE_IDLE;
-    let (sub, count_text) = if active || st.count > 0 {
-        let mut sub = format!("{tn} · 按下 {} ms", cfg.hold_ms);
-        if cfg.jitter_pct > 0 {
-            sub.push_str(&format!(" · 抖动 ±{}%", cfg.jitter_pct));
-        }
-        (sub, format!("本次已连点 {} 次", st.count))
+    let count = format!("本次已连点 {} 次", st.count);
+    if active {
+        (state_text, count, String::new())
+    } else if st.count > 0 {
+        (state_text, format!("按 {th} 开始 / 暂停 · 急停 {ts}"), count)
     } else {
-        let sub = format!("按 {th} 开始 / 暂停 · 急停 {ts}");
-        let mut count = format!("{tn} · {} 次/秒", cfg.cps);
-        if cfg.jitter_pct > 0 {
-            count.push_str(&format!(" · 抖动 ±{}%", cfg.jitter_pct));
-        }
-        (sub, count)
-    };
-    (state_text, sub, count_text)
+        (state_text, format!("按 {th} 开始 / 暂停 · 急停 {ts}"), String::new())
+    }
 }
 
 // ---------- 整窗绘制 ----------
@@ -630,9 +637,10 @@ fn draw_scrollbar(
     visible_rows: usize,
     scroll: usize,
     track_y: f32,
+    gap: f32,
     active: bool,
 ) {
-    let Some(m) = scroll_metrics(len, visible_rows, scroll, track_y) else {
+    let Some(m) = scroll_metrics(len, visible_rows, scroll, track_y, gap) else {
         return;
     };
     let track_color = if active {
@@ -782,7 +790,7 @@ fn draw_list_icons(c: &Canvas, st: &UiState<'_>, gdiplus: bool) {
 
 fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<Hover>, pr: Option<Hover>) {
     // 顶部卡片：音效 + 剧情模式
-    card(c, pal, 20.0, 56.0, 372.0, 156.0);
+    card(c, pal, 20.0, 56.0, 372.0, 116.0);
     draw_toggle(
         c,
         pal,
@@ -791,7 +799,7 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
         hv == Some(Hover::SoundToggle),
         pr == Some(Hover::SoundToggle),
     );
-    c.draw_line(37.0, 137.0, 375.0, 137.0, 1.0, pal.border);
+    c.draw_line(37.0, 116.0, 375.0, 116.0, 1.0, pal.border);
     draw_toggle(
         c,
         pal,
@@ -802,7 +810,7 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
     );
 
     // 白名单卡片（底部与主页最后一张卡片 y=672 对齐）
-    card(c, pal, 20.0, 224.0, 372.0, 448.0);
+    card(c, pal, 20.0, 180.0, 372.0, 492.0);
     draw_toggle(
         c,
         pal,
@@ -811,7 +819,7 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
         hv == Some(Hover::WhitelistToggle),
         pr == Some(Hover::WhitelistToggle),
     );
-    c.draw_line(37.0, 297.0, 375.0, 297.0, 1.0, pal.border);
+    c.draw_line(37.0, 242.0, 375.0, 242.0, 1.0, pal.border);
 
     // 添加程序按钮：选择自定义 exe / 从运行中的程序选择
     draw_soft_button(
@@ -866,6 +874,7 @@ fn draw_settings_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<
         VISIBLE_ROWS,
         scroll,
         LIST_Y,
+        ROW_GAP,
         hv == Some(Hover::Scrollbar) || pr == Some(Hover::Scrollbar),
     );
 }
@@ -878,58 +887,16 @@ fn draw_settings_texts(
     pr: Option<Hover>,
 ) {
     // 音效
-    c.text("音效", 37.0, 67.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("音效", 37.0, 68.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
     c.text("提示音", 37.0, 86.0, 210.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text(
-        "开始 / 停止时播放轻快短音",
-        37.0,
-        108.0,
-        255.0,
-        17.0,
-        11.5,
-        WEIGHT_REGULAR,
-        pal.muted,
-        Align::Left,
-        true,
-    );
 
     // 剧情模式
-    c.text("剧情模式", 37.0, 146.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("仅在显示光标时连点", 37.0, 165.0, 255.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text(
-        "对话结束光标隐藏时自动停止",
-        37.0,
-        187.0,
-        255.0,
-        17.0,
-        11.5,
-        WEIGHT_REGULAR,
-        pal.muted,
-        Align::Left,
-        true,
-    );
+    c.text("剧情模式", 37.0, 126.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("仅在显示光标时连点", 37.0, 144.0, 255.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
 
     // 白名单模式
-    c.text("白名单模式", 37.0, 235.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("仅白名单程序生效", 37.0, 254.0, 220.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    let empty_warn = st.cfg.whitelist_enabled && st.cfg.whitelist.is_empty();
-    let sub = if empty_warn {
-        "白名单为空，全局快捷键暂不会生效"
-    } else {
-        "开启后，仅对下列程序位于前台时响应快捷键"
-    };
-    c.text(
-        sub,
-        37.0,
-        275.0,
-        262.0,
-        17.0,
-        11.5,
-        WEIGHT_REGULAR,
-        if empty_warn { pal.warn } else { pal.muted },
-        Align::Left,
-        true,
-    );
+    c.text("白名单模式", 37.0, 192.0, 200.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("仅白名单程序生效", 37.0, 210.0, 220.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
 
     // 列表标题、数量与两个添加按钮
     let (fx, fy, fw, fh) = ADD_FILE_BOX;
@@ -968,8 +935,10 @@ fn draw_settings_texts(
     // 空状态或列表行
     let len = st.cfg.whitelist.len();
     if len == 0 {
-        let area_h = VISIBLE_ROWS as f32 * ROW_H + (VISIBLE_ROWS - 1) as f32 * ROW_GAP;
-        let top = LIST_Y + (area_h - 44.0) / 2.0;
+        let area_h = WHITELIST_LIST.height();
+        let warn = st.cfg.whitelist_enabled;
+        let group_h = if warn { 44.0 } else { 20.0 };
+        let top = LIST_Y + (area_h - group_h) / 2.0;
         c.text(
             "尚未添加白名单程序",
             LIST_X,
@@ -982,18 +951,20 @@ fn draw_settings_texts(
             Align::Center,
             false,
         );
-        c.text(
-            "可选择本地 .exe 或从运行中的程序选择",
-            LIST_X,
-            top + 24.0,
-            LIST_W,
-            18.0,
-            11.5,
-            WEIGHT_REGULAR,
-            pal.muted,
-            Align::Center,
-            true,
-        );
+        if warn {
+            c.text(
+                "白名单为空，全局快捷键暂不会生效",
+                LIST_X,
+                top + 24.0,
+                LIST_W,
+                17.0,
+                11.5,
+                WEIGHT_REGULAR,
+                pal.warn,
+                Align::Center,
+                true,
+            );
+        }
     } else {
         let (scroll, visible) = WHITELIST_LIST.visible(len, st.whitelist_scroll);
         for row in 0..visible {
@@ -1024,7 +995,7 @@ fn draw_settings_texts(
 
 fn draw_running_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<Hover>, pr: Option<Hover>) {
     card(c, pal, 20.0, 56.0, 372.0, 616.0);
-    c.draw_line(37.0, 138.0, 375.0, 138.0, 1.0, pal.border);
+    c.draw_line(37.0, 112.0, 375.0, 112.0, 1.0, pal.border);
 
     let len = st.running.len();
     let (scroll, visible) = RUNNING_LIST.visible(len, st.running_scroll);
@@ -1050,31 +1021,20 @@ fn draw_running_shapes(c: &Canvas, st: &UiState<'_>, pal: &Palette, hv: Option<H
         RUNNING_VISIBLE_ROWS,
         scroll,
         RUNNING_LIST_Y,
+        RUNNING_ROW_GAP,
         hv == Some(Hover::Scrollbar) || pr == Some(Hover::Scrollbar),
     );
 }
 
 fn draw_running_texts(c: &Canvas, st: &UiState<'_>, pal: &Palette) {
-    c.text("运行中的程序", 37.0, 68.0, 220.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("选择一个程序加入白名单", 37.0, 88.0, 300.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text(
-        "含前台与后台进程 · 每秒自动刷新",
-        37.0,
-        109.0,
-        300.0,
-        17.0,
-        11.5,
-        WEIGHT_REGULAR,
-        pal.muted,
-        Align::Left,
-        true,
-    );
+    c.text("运行中的程序", 37.0, 66.0, 220.0, 16.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
+    c.text("选择一个程序加入白名单", 37.0, 84.0, 300.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
 
     let len = st.running.len();
     c.text(
         &format!("共 {len} 个程序"),
         37.0,
-        148.0,
+        118.0,
         160.0,
         16.0,
         11.5,
@@ -1083,21 +1043,9 @@ fn draw_running_texts(c: &Canvas, st: &UiState<'_>, pal: &Palette) {
         Align::Left,
         false,
     );
-    c.text(
-        "点击一行加入白名单",
-        190.0,
-        148.0,
-        185.0,
-        16.0,
-        11.5,
-        WEIGHT_REGULAR,
-        pal.muted,
-        Align::Right,
-        false,
-    );
 
     if len == 0 {
-        let area_h = RUNNING_VISIBLE_ROWS as f32 * ROW_H + (RUNNING_VISIBLE_ROWS - 1) as f32 * ROW_GAP;
+        let area_h = RUNNING_LIST.height();
         let top = RUNNING_LIST_Y + (area_h - 24.0) / 2.0;
         c.text(
             "未读取到运行中的程序",
@@ -1166,20 +1114,24 @@ fn draw_footer_texts(c: &Canvas, st: &UiState<'_>, pal: &Palette, s: f32, hv: Op
 
 fn draw_main_texts(c: &Canvas, st: &UiState<'_>, pal: &Palette) {
     // ---- 状态卡 ----
-    let (state_text, sub, count_text) = hero_texts(st);
+    let (state_text, sub, extra) = hero_texts(st);
     let state_color = match st.state {
         STATE_RUNNING => pal.success,
         STATE_DELAYING => pal.warn,
         _ => pal.text,
     };
-    c.text(&state_text, 124.0, 78.0, 252.0, 26.0, 18.0, WEIGHT_BOLD, state_color, Align::Left, true);
-    c.text(&sub, 124.0, 106.0, 252.0, 17.0, 12.0, WEIGHT_REGULAR, pal.muted, Align::Left, true);
-    c.text(&count_text, 124.0, 125.0, 252.0, 17.0, 12.0, WEIGHT_REGULAR, pal.text2, Align::Left, true);
+    if extra.is_empty() {
+        c.text(&state_text, 124.0, 84.0, 252.0, 26.0, 18.0, WEIGHT_BOLD, state_color, Align::Left, true);
+        c.text(&sub, 124.0, 112.0, 252.0, 17.0, 12.0, WEIGHT_REGULAR, pal.muted, Align::Left, true);
+    } else {
+        c.text(&state_text, 124.0, 78.0, 252.0, 26.0, 18.0, WEIGHT_BOLD, state_color, Align::Left, true);
+        c.text(&sub, 124.0, 106.0, 252.0, 17.0, 12.0, WEIGHT_REGULAR, pal.muted, Align::Left, true);
+        c.text(&extra, 124.0, 125.0, 252.0, 17.0, 12.0, WEIGHT_REGULAR, pal.text2, Align::Left, true);
+    }
 
     // ---- 连点目标卡 ----
     c.text("连点目标", 37.0, 183.0, 200.0, 18.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("连点按键", 37.0, 207.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text("键盘或鼠标键（含侧键）", 37.0, 227.0, 170.0, 17.0, 11.5, WEIGHT_REGULAR, pal.muted, Align::Left, true);
+    c.text("连点按键", 37.0, 220.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
     draw_capture_text(c, pal, TARGET_BOX, st, 0, key_name(st.cfg.target));
 
     // ---- 连点节奏卡 ----
@@ -1199,11 +1151,9 @@ fn draw_main_texts(c: &Canvas, st: &UiState<'_>, pal: &Palette) {
 
     // ---- 全局快捷键卡 ----
     c.text("全局快捷键", 37.0, 540.0, 200.0, 18.0, 11.5, WEIGHT_BOLD, pal.muted, Align::Left, false);
-    c.text("启动 / 暂停", 37.0, 565.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text("按一下开始，再按一下暂停", 37.0, 585.0, 170.0, 17.0, 11.5, WEIGHT_REGULAR, pal.muted, Align::Left, true);
+    c.text("启动 / 暂停", 37.0, 576.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
     draw_capture_text(c, pal, HOTKEY_BOX, st, 1, key_name(st.cfg.hotkey));
-    c.text("紧急停止", 37.0, 615.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
-    c.text("随时强制停止并复位按键", 37.0, 635.0, 170.0, 17.0, 11.5, WEIGHT_REGULAR, pal.muted, Align::Left, true);
+    c.text("紧急停止", 37.0, 626.0, 165.0, 20.0, 13.5, WEIGHT_SEMIBOLD, pal.text, Align::Left, false);
     draw_capture_text(c, pal, STOP_BOX, st, 2, key_name(st.cfg.stop_key));
 }
 
@@ -1259,13 +1209,13 @@ mod tests {
     }
 
     #[test]
-    fn idle_texts_match_legacy() {
+    fn default_hero_texts() {
         let cfg = Config::default();
         let st = state(&cfg);
         let (h, s, c) = hero_texts(&st);
         assert_eq!(h, "待机中");
         assert_eq!(s, "按 F8 开始 / 暂停 · 急停 F9");
-        assert_eq!(c, "空格 Space · 20 次/秒 · 抖动 ±10%");
+        assert_eq!(c, "");
         assert_eq!(st.cfg.target, DEFAULT_TARGET);
         assert_eq!(st.cfg.hotkey, DEFAULT_HOTKEY);
         assert_eq!(st.cfg.stop_key, DEFAULT_STOP);
@@ -1283,8 +1233,8 @@ mod tests {
         st.count = 7;
         let (h, s, c) = hero_texts(&st);
         assert_eq!(h, "运行中 · 20 次/秒");
-        assert_eq!(s, "F24 · 按下 10 ms · 抖动 ±10%");
-        assert_eq!(c, "本次已连点 7 次");
+        assert_eq!(s, "本次已连点 7 次");
+        assert_eq!(c, "");
 
         let mut cfg_delay = cfg.clone();
         cfg_delay.jitter_pct = 0;
@@ -1293,7 +1243,7 @@ mod tests {
         st.remaining_delay = 0.46;
         let (h, s, _) = hero_texts(&st);
         assert_eq!(h, "准备中 · 0.5 秒后开始");
-        assert_eq!(s, "F24 · 按下 10 ms");
+        assert_eq!(s, "本次已连点 0 次");
     }
 
     #[test]
@@ -1347,30 +1297,30 @@ mod tests {
     #[test]
     fn settings_layout_aligns_with_main_and_hit_regions_work() {
         // 设置页顶部和底部与主页卡片对齐
-        assert_eq!(SOUND_TOGGLE_BOX.1, 84.0);
-        assert_eq!(STORY_TOGGLE_BOX.1, 163.0);
-        assert_eq!(ADD_FILE_BOX.1, 302.0);
-        assert_eq!(LIST_Y, 339.0);
+        assert_eq!(SOUND_TOGGLE_BOX.1, 81.0);
+        assert_eq!(STORY_TOGGLE_BOX.1, 139.0);
+        assert_eq!(ADD_FILE_BOX.1, 250.0);
+        assert_eq!(LIST_Y, 288.0);
         let list_bottom = LIST_Y + VISIBLE_ROWS as f32 * ROW_H + (VISIBLE_ROWS - 1) as f32 * ROW_GAP;
-        assert!(list_bottom <= 672.0 && list_bottom > 630.0);
-        assert_eq!(hit(340.0, 99.0, true, Page::Settings, 0, 0), Some(Hover::SoundToggle));
-        assert_eq!(hit(340.0, 178.0, true, Page::Settings, 0, 0), Some(Hover::StoryToggle));
-        assert_eq!(hit(340.0, 267.0, true, Page::Settings, 0, 0), Some(Hover::WhitelistToggle));
-        assert_eq!(hit(249.0, 316.0, true, Page::Settings, 0, 0), Some(Hover::AddFile));
-        assert_eq!(hit(334.0, 316.0, true, Page::Settings, 0, 0), Some(Hover::AddRunning));
+        assert!(list_bottom <= 672.0 && list_bottom > 640.0);
+        assert_eq!(hit(350.0, 96.0, true, Page::Settings, 0, 0), Some(Hover::SoundToggle));
+        assert_eq!(hit(350.0, 154.0, true, Page::Settings, 0, 0), Some(Hover::StoryToggle));
+        assert_eq!(hit(350.0, 220.0, true, Page::Settings, 0, 0), Some(Hover::WhitelistToggle));
+        assert_eq!(hit(249.0, 264.0, true, Page::Settings, 0, 0), Some(Hover::AddFile));
+        assert_eq!(hit(334.0, 264.0, true, Page::Settings, 0, 0), Some(Hover::AddRunning));
         // 列表为空时行区域不可点
-        assert_eq!(hit(330.0, 360.0, true, Page::Settings, 0, 0), None);
-        // 列表有 9 项且滚动到 3：第 0 行显示第 3 项，移除命中绝对索引 3
+        assert_eq!(hit(330.0, 300.0, true, Page::Settings, 0, 0), None);
+        // 列表有 9 项且滚动到 2：第 0 行显示第 2 项，移除命中绝对索引 2
         let (bx, by, bw, bh) = whitelist_remove_rect(0);
         assert_eq!(
-            hit(bx + bw / 2.0, by + bh / 2.0, true, Page::Settings, 9, 3),
-            Some(Hover::RemoveProgram(3))
+            hit(bx + bw / 2.0, by + bh / 2.0, true, Page::Settings, 9, 2),
+            Some(Hover::RemoveProgram(2))
         );
-        assert_eq!(max_whitelist_scroll(9), 3);
+        assert_eq!(max_whitelist_scroll(9), 2);
         assert_eq!(max_whitelist_scroll(3), 0);
         // 窄滚动条右侧热区可命中并拖动
-        assert_eq!(hit(382.0, 360.0, true, Page::Settings, 9, 0), Some(Hover::Scrollbar));
-        assert_eq!(hit(376.0, 360.0, true, Page::Settings, 9, 0), None);
+        assert_eq!(hit(382.0, 300.0, true, Page::Settings, 9, 0), Some(Hover::Scrollbar));
+        assert_eq!(hit(376.0, 300.0, true, Page::Settings, 9, 0), None);
         // 行右边缘点击不应被滚动条热区吞掉
         assert_eq!(
             hit(LIST_X + LIST_W - 6.0, LIST_Y + 20.0, true, Page::Settings, 9, 0),
@@ -1383,23 +1333,26 @@ mod tests {
         // 刷新按钮已移除，头部区域不再可点
         assert_eq!(hit_running(340.0, 98.0, 0, 0), None);
         assert_eq!(hit_running(200.0, 180.0, 0, 0), None);
-        assert_eq!(hit_running(200.0, 180.0, 12, 0), Some(Hover::RunningRow(0)));
+        assert_eq!(hit_running(200.0, 180.0, 13, 0), Some(Hover::RunningRow(0)));
         let (rx, ry, rw, rh) = running_row_rect(0);
         assert_eq!(
-            hit_running(rx + rw / 2.0, ry + rh / 2.0, 12, 3),
+            hit_running(rx + rw / 2.0, ry + rh / 2.0, 13, 3),
             Some(Hover::RunningRow(3))
         );
-        assert_eq!(max_running_scroll(12), 3);
+        assert_eq!(max_running_scroll(13), 3);
         assert_eq!(max_running_scroll(9), 0);
         // 滚动条可命中，且滑块随滚动位置上下移动
-        assert_eq!(hit_running(382.0, 180.0, 12, 0), Some(Hover::Scrollbar));
-        assert_eq!(hit_running(376.0, 180.0, 12, 0), None);
-        let top = scroll_metrics(12, RUNNING_VISIBLE_ROWS, 0, RUNNING_LIST_Y).unwrap();
-        let bottom = scroll_metrics(12, RUNNING_VISIBLE_ROWS, 3, RUNNING_LIST_Y).unwrap();
+        assert_eq!(hit_running(382.0, 180.0, 13, 0), Some(Hover::Scrollbar));
+        assert_eq!(hit_running(376.0, 180.0, 13, 0), None);
+        let top = scroll_metrics(13, RUNNING_VISIBLE_ROWS, 0, RUNNING_LIST_Y, RUNNING_ROW_GAP).unwrap();
+        let bottom = scroll_metrics(13, RUNNING_VISIBLE_ROWS, 3, RUNNING_LIST_Y, RUNNING_ROW_GAP).unwrap();
         assert_eq!(top.max_scroll, 3);
         assert!(top.travel > 0.0);
         assert!((top.thumb_y - RUNNING_LIST_Y).abs() < 0.01);
         assert!((bottom.thumb_y - (RUNNING_LIST_Y + top.travel)).abs() < 0.01);
+        // 运行中列表 10 行铺满卡片，底部不留大片空白
+        let list_bottom = RUNNING_LIST_Y + RUNNING_LIST.height();
+        assert!(list_bottom <= 672.0 && list_bottom > 650.0);
         // 图标、标题、路径与右侧标签留出合理间距
         let (rx, _, rw, _) = running_row_rect(0);
         assert!(rx + ROW_TEXT_X > rx + ROW_ICON_X + ROW_ICON_SIZE);

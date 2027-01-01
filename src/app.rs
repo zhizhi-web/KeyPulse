@@ -420,8 +420,8 @@ impl App {
                 self.pressed_btn = Some(h);
                 self.pressed_slider = None;
                 if h == Hover::Scrollbar {
-                    if let Some((len, visible, scroll, track_y)) = self.scroll_state(self.page) {
-                        if let Some(m) = ui::scroll_metrics(len, visible, scroll, track_y) {
+                    if let Some((len, visible, scroll, track_y, gap)) = self.scroll_state(self.page) {
+                        if let Some(m) = ui::scroll_metrics(len, visible, scroll, track_y, gap) {
                             let grab = if ly >= m.thumb_y && ly <= m.thumb_y + m.thumb_h {
                                 ly - m.thumb_y
                             } else {
@@ -776,7 +776,7 @@ impl App {
         self.repaint();
     }
 
-    fn scroll_state(&self, page: Page) -> Option<(usize, usize, usize, f32)> {
+    fn scroll_state(&self, page: Page) -> Option<(usize, usize, usize, f32, f32)> {
         match page {
             Page::Settings => Some((
                 self.cfg.whitelist.len(),
@@ -784,6 +784,7 @@ impl App {
                 self.settings_scroll
                     .min(ui::max_whitelist_scroll(self.cfg.whitelist.len())),
                 ui::LIST_Y,
+                ui::ROW_GAP,
             )),
             Page::Running => Some((
                 self.running_procs.len(),
@@ -791,6 +792,7 @@ impl App {
                 self.running_scroll
                     .min(ui::max_running_scroll(self.running_procs.len())),
                 ui::RUNNING_LIST_Y,
+                ui::RUNNING_ROW_GAP,
             )),
             Page::Main => None,
         }
@@ -800,10 +802,10 @@ impl App {
         let Some(drag) = self.scroll_drag else {
             return;
         };
-        let Some((len, visible, scroll, track_y)) = self.scroll_state(drag.page) else {
+        let Some((len, visible, scroll, track_y, gap)) = self.scroll_state(drag.page) else {
             return;
         };
-        let Some(m) = ui::scroll_metrics(len, visible, scroll, track_y) else {
+        let Some(m) = ui::scroll_metrics(len, visible, scroll, track_y, gap) else {
             return;
         };
         if m.travel <= 0.0 || m.max_scroll == 0 {
