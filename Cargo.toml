@@ -1,0 +1,51 @@
+[package]
+name = "keypulse"
+version = "1.0.0"
+edition = "2021"
+description = "KeyPulse 按键连点器"
+build = "build.rs"
+
+[lib]
+name = "keypulse_core"
+path = "src/lib.rs"
+
+[[bin]]
+name = "KeyPulse"
+path = "src/main.rs"
+
+[features]
+# 仅自动化冒烟测试使用：只有带此 feature 构建的测试 exe 才会接受 KEYPULSE_TEST_INJECTED 注入事件；
+# 正式构建（tools/build.ps1 不带 feature）不包含测试后门。
+smoke-injected = []
+
+[dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_Media_Audio",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_Storage_FileSystem",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"

@@ -1,0 +1,11 @@
+# 构建缓存与本地临时文件
+/target/
+/build/
+/toolchain/
+/tools/portable/
+
+# 本地成品与用户配置不上传到仓库（成品通过 GitHub Releases 发布）
+/dist/
+
+*.log
+*.pdb
