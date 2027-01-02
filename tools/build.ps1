@@ -2,7 +2,7 @@
 . "$PSScriptRoot\env.ps1"
 Push-Location $env:KEYPULSE_ROOT
 try {
-    & "$env:KEYPULSE_ROOT\toolchain\rust\bin\cargo.exe" build --release --locked 2>&1 | Out-Host
+    & "$env:KEYPULSE_TOOLS\Rust\bin\cargo.exe" build --release --locked 2>&1 | Out-Host
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed: $LASTEXITCODE" }
     $src = "$env:KEYPULSE_ROOT\target\x86_64-pc-windows-gnu\release\KeyPulse.exe"
     $dst = "$env:KEYPULSE_ROOT\dist\KeyPulse.exe"
